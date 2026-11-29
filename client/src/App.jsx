@@ -12,6 +12,7 @@ import ForgotPassword from "./pages/auth/ForgotPassword";
 import ResetPassword from "./pages/auth/ResetPassword";
 import GoogleSuccess from "./pages/auth/GoogleSuccess";
 import AvatarPicker from "./pages/auth/AvatarPicker";
+import ArtisanSignup from "./pages/auth/ArtisanSignup";
 
 import Onboarding from "./pages/Onboarding";
 
@@ -31,6 +32,10 @@ import ArtisanMessages from "./pages/artisan/Messages";
 import ArtisanNotifications from "./pages/artisan/Notifications";
 import ArtisanListing from "./pages/artisan/Listing";
 import ArtisanWorks from "./pages/artisan/Works";
+import OnboardingProfile from "./pages/artisan/OnboardingProfile";
+import VerifyIdentity from "./pages/artisan/VerifyIdentity";
+import VerifyPortfolio from "./pages/artisan/VerifyPortfolio";
+import VerifyPayout from "./pages/artisan/VerifyPayout";
 
 import AdminDashboard from "./pages/admin/Dashboard";
 import AdminArtisan from "./pages/admin/Artisan";
@@ -90,6 +95,16 @@ function AppRoutes() {
             element={
               <PublicRoutes>
                 <Register />
+              </PublicRoutes>
+            }
+          />
+
+          {/* Artisan sign-up / log-in with phone number + one-time code */}
+          <Route
+            path="/register/artisan"
+            element={
+              <PublicRoutes>
+                <ArtisanSignup />
               </PublicRoutes>
             }
           />
@@ -263,6 +278,43 @@ function AppRoutes() {
             element={
               <ProtectedRoute role="artisan">
                 <ArtisanWorks />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Artisan basic profile and verification steps */}
+          <Route
+            path="/artisan/onboarding/profile"
+            element={
+              <ProtectedRoute role="artisan">
+                <OnboardingProfile />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/artisan/verification/identity"
+            element={
+              <ProtectedRoute role="artisan">
+                <VerifyIdentity />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/artisan/verification/portfolio"
+            element={
+              <ProtectedRoute role="artisan">
+                <VerifyPortfolio />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/artisan/verification/payout"
+            element={
+              <ProtectedRoute role="artisan">
+                <VerifyPayout />
               </ProtectedRoute>
             }
           />

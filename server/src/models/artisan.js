@@ -1,11 +1,22 @@
 import mongoose from "mongoose";
 
+// A phone sign-up gets its listing at verification, before the basic profile
+// step fills in these fields, so they are only required after "pending".
+function requiredAfterSignup() {
+  return this.status !== "pending";
+}
+
 const Artisanchema = new mongoose.Schema(
   {
-    name: { type: String, required: true, trim: true },
-    category: { type: String, required: true, trim: true },
+    name: { type: String, trim: true, default: "", required: requiredAfterSignup },
+    category: { type: String, trim: true, default: "", required: requiredAfterSignup },
     phone: { type: String, required: true, trim: true },
-    address: { type: String, required: true, trim: true },
+    address: { type: String, trim: true, default: "", required: requiredAfterSignup },
+    bio: { type: String, trim: true, default: "", maxlength: 300 },
+    // Where the artisan works, chosen at sign-up from the list of Nigerian
+    // states and their local government areas (utils/nigeriaLocations.js).
+    state: { type: String, trim: true, default: "" },
+    lga: { type: String, trim: true, default: "" },
     rating: { type: Number, default: 0, min: 0, max: 5 },
     isSaved: { type: Boolean, default: false },
     ownerId: {
@@ -19,9 +30,12 @@ const Artisanchema = new mongoose.Schema(
       address: { type: String, default: "" },
     },
 
+    // Verification: pending -> submitted -> approved | rejected, and rejected
+    // can be resubmitted. "suspended" is admin moderation of approved listings.
+    // Only "approved" listings are shown to customers.
     status: {
       type: String,
-      enum: ["pending", "approved", "rejected", "suspended"],
+      enum: ["pending", "submitted", "approved", "rejected", "suspended"],
       default: "pending",
     },
 

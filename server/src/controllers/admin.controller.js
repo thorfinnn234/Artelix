@@ -8,6 +8,7 @@ export async function getStats(req, res) {
       totalUsers,
       totalArtisan,
       pendingArtisan,
+      submittedArtisan,
       approvedArtisan,
       suspendedArtisan,
       rejectedArtisan,
@@ -15,6 +16,7 @@ export async function getStats(req, res) {
       User.countDocuments({ role: "user" }),
       Artisan.countDocuments(),
       Artisan.countDocuments({ status: "pending" }),
+      Artisan.countDocuments({ status: "submitted" }),
       Artisan.countDocuments({ status: "approved" }),
       Artisan.countDocuments({ status: "suspended" }),
       Artisan.countDocuments({ status: "rejected" }),
@@ -23,7 +25,8 @@ export async function getStats(req, res) {
     res.json({
       totalUsers,
       totalArtisan,
-      pendingArtisan,
+      pendingArtisan, // still completing verification
+      submittedArtisan, // waiting for an admin review
       approvedArtisan,
       suspendedArtisan,
       rejectedArtisan,

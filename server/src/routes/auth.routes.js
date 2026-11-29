@@ -2,6 +2,7 @@ import { Router } from "express";
 import passport from "passport";
 import jwt from "jsonwebtoken";
 import { Register, login } from "../controllers/auth.controller.js";
+import { sendArtisanOtp, verifyArtisanOtp } from "../controllers/artisanAuth.controller.js";
 import {
   forgotPassword,
   resetPassword,
@@ -13,6 +14,10 @@ router.post("/register", Register);
 router.post("/login", login);
 router.post("/forgot-password", forgotPassword);
 router.post("/reset-password", resetPassword);
+
+// Artisan sign-up and sign-in with a phone number and one-time code
+router.post("/artisan/otp/send", sendArtisanOtp);
+router.post("/artisan/otp/verify", verifyArtisanOtp);
 
 // Google OAuth
 router.get(

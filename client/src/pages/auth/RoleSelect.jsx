@@ -58,7 +58,7 @@ export default function RoleSelect() {
             </button>
 
             <button
-              onClick={() => navigate("/register/form?role=artisan")}
+              onClick={() => navigate("/register/artisan")}
               className="card flex flex-col items-center gap-3 py-8 
                          hover:border-green-500 transition-all 
                          duration-200 group cursor-pointer"

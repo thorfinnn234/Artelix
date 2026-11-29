@@ -69,3 +69,24 @@ export const resolveAppeal = async (id, decision, adminNote = "") => {
   const res = await api.patch(`/artisan/admin/appeals/${id}/resolve`, { decision, adminNote });
   return res.data;
 };
+
+// Artisan verification review
+export const getOnboardingQueue = async (params) => {
+  const res = await api.get("/artisan/admin/onboarding", { params });
+  return res.data;
+};
+
+export const getOnboardingReview = async (id) => {
+  const res = await api.get(`/artisan/admin/onboarding/${id}`);
+  return res.data;
+};
+
+export const approveOnboarding = async (id) => {
+  const res = await api.patch(`/artisan/admin/onboarding/${id}/approve`);
+  return res.data;
+};
+
+export const rejectOnboarding = async (id, reason, steps) => {
+  const res = await api.patch(`/artisan/admin/onboarding/${id}/reject`, { reason, steps });
+  return res.data;
+};

@@ -1,11 +1,14 @@
 import { listBookings, bookingLabel, bookingDate } from "../../services/bookingService";
 import { PageIntro } from "../../components/SiteDesign";
 import { useState, useEffect } from "react";
-import { Link } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import ArtisanLayout from "../../layouts/ArtisanLayout";
 import AppealPanel from "../../components/AppealPanel";
+import VerificationChecklist from "../../components/VerificationChecklist";
+import useOnboarding from "../../hooks/useOnboarding";
 import { getMyArtisan, getArtisan, getMyWorks } from "../../services/artisanService";
 import { useAuth } from "../../context/AuthContext";
+import { listingStatusBadge } from "../../utils/verificationSteps";
 
 function StarRating({ rating }) {
   return (
@@ -38,6 +41,7 @@ export default function ArtisanDashboard() {
   const [loadingArtisan, setLoadingArtisan]   = useState(true);
   const [loadingList, setLoadingList]         = useState(true);
   const [loadingWorks, setLoadingWorks]       = useState(true);
+  const verification = useOnboarding();
 
   useEffect(() => {
     listBookings().then(data => { setBookings(data.bookings.slice(0,3)); setBookingTotal(data.total); })
@@ -70,20 +74,36 @@ export default function ArtisanDashboard() {
       .finally(() => setLoadingWorks(false));
   }, []);
 
+  // New phone sign-ups finish the basic profile before anything else.
+  if (verification.onboarding && !verification.onboarding.profileComplete) {
+    return <Navigate to="/artisan/onboarding/profile" replace />;
+  }
+
+  // A rejected verification is fixed and resubmitted from the checklist, so the
+  // appeal form is only offered for suspensions and older rejections.
+  const verificationRejected = Boolean(verification.onboarding?.rejection);
+
+  const verificationChanged = (next) => {
+    verification.setOnboarding(next);
+    setMyArtisan((current) => (current ? { ...current, status: next.status } : current));
+  };
+
 return (
     <ArtisanLayout>
 
       <PageIntro eyebrow="YOUR CRAFT. YOUR POSSIBILITIES." title={<>Great work starts<br/><span>with you.</span></>} description="Showcase your skills, manage your listing, and build your next connection."><Link to="/artisan/listing" className="btn-primary">Manage your listing <span aria-hidden="true">↗</span></Link></PageIntro>
 
-      {/* Status Banner */}
-      {!loadingArtisan && myArtisan?.status === "pending" && (
-        <div className="mb-6 px-4 py-3 rounded-lg text-sm font-medium flex items-center gap-2 bg-amber-50 dark:bg-amber-500/10 text-amber-600 border border-amber-200">
-          ⏳ Your Artisan profile is pending admin approval. You'll get a notification when it's reviewed.
-        </div>
-      )}
+      {/* Verification checklist until the artisan is approved */}
+      <VerificationChecklist
+        onboarding={verification.onboarding}
+        loading={verification.loading}
+        error={verification.error}
+        onRetry={verification.reload}
+        onChange={verificationChanged}
+      />
 
       {/* Rejection / suspension reason, appeal form and appeal history */}
-      <AppealPanel />
+      {!verificationRejected && <AppealPanel />}
       {["suspended", "rejected"].includes(myArtisan?.status) && (
         <p className="-mt-4 mb-6 text-xs text-gray-400">Need to talk to someone? <Link to="/artisan/support" className="text-green-600 dark:text-green-400 font-semibold">Contact support</Link></p>
       )}
@@ -161,9 +181,8 @@ return (
                 <span className="text-xs text-gray-400">{myArtisan?.phone}</span>
               </div>
               <div className="mt-3 pt-3 border-t border-gray-100 dark:border-dark-border">
-                <span className={`text-2xs font-semibold px-2 py-0.5 rounded-full
-                  ${myArtisan?.status === "approved" ? "badge-active" :
-                    myArtisan?.status === "pending"  ? "badge-pending" : "badge-suspended"}`}>
+                <span className={`text-2xs font-semibold px-2 py-0.5 rounded-full capitalize
+                  ${listingStatusBadge(myArtisan?.status)}`}>
                   {myArtisan?.status}
                 </span>
               </div>

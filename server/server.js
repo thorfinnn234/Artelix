@@ -8,6 +8,7 @@ import morgan from "morgan";
 import authRoutes from "./src/routes/auth.routes.js";
 import meRoutes from "./src/routes/me.routes.js";
 import artisanRoutes from "./src/routes/artisan.routes.js";
+import artisanOnboardingRoutes from "./src/routes/artisanOnboarding.routes.js";
 import savedRoutes from "./src/routes/saved.routes.js";
 import appealRoutes from "./src/routes/appeal.routes.js";
 import conversationRoutes from "./src/routes/conversation.routes.js";
@@ -39,6 +40,8 @@ app.use(passport.initialize());
 
 app.use("/api/auth", authRoutes);
 app.use("/api/me", meRoutes);
+// Verification routes go first: the artisan router's /:id routes would capture them.
+app.use("/api/artisan", artisanOnboardingRoutes);
 app.use("/api/artisan", artisanRoutes);
 app.use("/api/artisan", artisanRoutes); // legacy route support
 app.use("/api/me/saved", savedRoutes);

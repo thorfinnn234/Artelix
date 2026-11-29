@@ -1,11 +1,10 @@
 import { AuthBrandPanel } from "../../components/SiteDesign";
 import { useState } from "react";
-import { useNavigate, useSearchParams, Link } from "react-router-dom";
+import { Navigate, useNavigate, useSearchParams, Link } from "react-router-dom";
 import { registerUser } from "../../services/authService";
 import { getApiAuthUrl } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import ThemeToggle from "../../components/ThemeToggle";
-import useLocation from "../../hooks/useLocation";
 
 export default function Register() {
   const [searchParams] = useSearchParams();
@@ -15,19 +14,12 @@ export default function Register() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [step, setStep] = useState(1); // for Artisan 2-step form
 
   const [form, setForm] = useState({
     fullName: "",
     email: "",
     password: "",
     confirmPassword: "",
-    businessName: "",
-    category: "",
-    phone: "",
-    address: "",
-    lat: null,
-    lng: null,
   });
 
   const isStrongPassword = (pwd) =>
@@ -55,50 +47,9 @@ export default function Register() {
   ];
   const strength = strengthStyles[passwordStrength];
 
-  const categories = [
-    "Hair Stylist",
-    "Barber",
-    "Fashion Designer",
-    "Cleaner",
-    "Mason",
-    "Tailor",
-    "Mechanic",
-    "Other",
-  ];
-
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
     setError("");
-  };
-
-  const handleNextStep = (e) => {
-    e.preventDefault();
-    if (form.password !== form.confirmPassword)
-      return setError("Passwords do not match.");
-    if (!isStrongPassword(form.password))
-      return setError(
-        "Password must include letters, numbers and a symbol — e.g. habeeb@1234",
-      );
-    setError("");
-    setStep(2);
-  };
-
-  const { detectLocation, loading: locLoading } = useLocation();
-  const [locError, setLocError] = useState("");
-
-  const handleDetectLocation = async () => {
-    setLocError("");
-    try {
-      const loc = await detectLocation();
-      setForm({
-        ...form,
-        address: loc.address,
-        lat: loc.lat,
-        lng: loc.lng,
-      });
-    } catch (err) {
-      setLocError(err);
-    }
   };
 
   const handleSubmit = async (e) => {
@@ -110,16 +61,6 @@ export default function Register() {
         email: form.email,
         password: form.password,
         role,
-        ...(role === "artisan" && {
-          artisan: {
-            name: form.businessName,
-            category: form.category,
-            phone: form.phone,
-            address: form.address,
-            lat: form.lat,
-            lng: form.lng,
-          },
-        }),
       };
       const data = await registerUser(payload);
       login(data.user, data.token);
@@ -132,6 +73,10 @@ export default function Register() {
       setLoading(false);
     }
   };
+
+  // Artisans sign up with a phone number and one-time code instead.
+  if (role === "artisan") return <Navigate to="/register/artisan" replace />;
+
   return (
     <div className="auth-page min-h-screen flex">
       <AuthBrandPanel/>
@@ -154,9 +99,7 @@ export default function Register() {
 
           <div className="mb-8">
             <h2 className="font-heading text-2xl font-bold text-gray-900 dark:text-gray-100">
-              {role === "artisan"
-                ? "List your business 🏢"
-                : "Create your account 👋"}
+              Create your account 👋
             </h2>
             <p className="text-gray-500 dark:text-gray-400 text-sm mt-1">
               Join as a{" "}
@@ -165,37 +108,6 @@ export default function Register() {
               </span>
             </p>
           </div>
-
-          {/* Step indicator for Artisan */}
-          {role === "artisan" && (
-            <div className="flex items-center gap-3 mb-6">
-              <div className={`flex items-center gap-2`}>
-                <div
-                  className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold
-                  ${step >= 1 ? "bg-green-500 text-white" : "bg-gray-200 text-gray-500"}`}
-                >
-                  1
-                </div>
-                <span className="text-xs text-gray-500 dark:text-gray-400 font-medium">
-                  Account Info
-                </span>
-              </div>
-              <div
-                className={`flex-1 h-0.5 ${step >= 2 ? "bg-green-500" : "bg-gray-200 dark:bg-dark-border"}`}
-              />
-              <div className="flex items-center gap-2">
-                <div
-                  className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold
-                  ${step >= 2 ? "bg-green-500 text-white" : "bg-gray-200 dark:bg-dark-border text-gray-500"}`}
-                >
-                  2
-                </div>
-                <span className="text-xs text-gray-500 dark:text-gray-400 font-medium">
-                  Business Details
-                </span>
-              </div>
-            </div>
-          )}
 
           <div className="card">
             {error && (
@@ -207,10 +119,8 @@ export default function Register() {
               </div>
             )}
 
-            {/* STEP 1 — Account Info (both user and Artisan) */}
-            {step === 1 && (
               <form
-                onSubmit={role === "artisan" ? handleNextStep : handleSubmit}
+                onSubmit={handleSubmit}
                 className="flex flex-col gap-4"
               >
                 <div>
@@ -408,202 +318,9 @@ export default function Register() {
                   disabled={loading}
                   className="btn-primary w-full disabled:opacity-60 disabled:cursor-not-allowed"
                 >
-                  {role === "artisan"
-                    ? " — Business Details"
-                    : loading
-                      ? "Creating account..."
-                      : "Create Account"}
+                  {loading ? "Creating account..." : "Create Account"}
                 </button>
               </form>
-            )}
-
-            {/* STEP 2 — Business Details (Artisan only) */}
-            {step === 2 && role === "artisan" && (
-              <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-                <div>
-                  <label
-                    className="text-xs font-semibold text-gray-600 
-                                    dark:text-gray-400 mb-1.5 block"
-                  >
-                    Business Name
-                  </label>
-                  <input
-                    name="businessName"
-                    value={form.businessName}
-                    onChange={handleChange}
-                    placeholder="Your Business Name"
-                    required
-                    className="input"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    className="text-xs font-semibold text-gray-600 
-                                    dark:text-gray-400 mb-1.5 block"
-                  >
-                    Category
-                  </label>
-                  <select
-                    name="category"
-                    value={form.category}
-                    onChange={handleChange}
-                    required
-                    className="input"
-                  >
-                    <option value="">Select a category</option>
-                    {categories.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    className="text-xs font-semibold text-gray-600 
-                                    dark:text-gray-400 mb-1.5 block"
-                  >
-                    Phone Number
-                  </label>
-                  <input
-                    name="phone"
-                    value={form.phone}
-                    onChange={handleChange}
-                    placeholder="08012345678"
-                    pattern="(?:\+234|234|0)[789][01][0-9\s-]{8,12}"
-                    title="Enter a valid Nigerian phone number."
-                    required
-                    className="input"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    className="text-xs font-semibold text-gray-600 
-                    dark:text-gray-400 mb-1.5 block"
-                  >
-                    Business Address
-                  </label>
-
-                  {/* Location Error */}
-                  {locError && (
-                    <div
-                      className="bg-red-50 dark:bg-red-500/10 text-red-600 
-                    dark:text-red-400 text-xs px-3 py-2 rounded-md mb-2"
-                    >
-                      {locError}
-                    </div>
-                  )}
-
-                  {/* Detect Button */}
-                  <button
-                    type="button"
-                    onClick={handleDetectLocation}
-                    disabled={locLoading}
-                    className="w-full flex items-center justify-center gap-2 border 
-               border-green-200 dark:border-green-500/30 rounded-md py-2.5 
-               px-4 text-sm font-medium text-green-600 dark:text-green-400
-               hover:bg-green-50 dark:hover:bg-green-500/10 bg-white 
-               dark:bg-dark-surface transition-colors mb-2
-               disabled:opacity-60 disabled:cursor-not-allowed"
-                  >
-                    {locLoading ? (
-                      <>
-                        <div
-                          className="w-4 h-4 border-2 border-green-500 border-t-transparent 
-                        rounded-full animate-spin"
-                        />
-                        Detecting location...
-                      </>
-                    ) : (
-                      <>
-                        <svg
-                          className="w-4 h-4"
-                          fill="none"
-                          stroke="currentColor"
-                          viewBox="0 0 24 24"
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={2}
-                            d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"
-                          />
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={2}
-                            d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"
-                          />
-                        </svg>
-                        Detect My Location
-                      </>
-                    )}
-                  </button>
-
-                  {/* Address Display */}
-                  {form.address && (
-                    <div
-                      className="flex items-start gap-2 bg-green-50 dark:bg-green-500/10 
-                    border border-green-200 dark:border-green-500/30 
-                    rounded-md px-3 py-2.5 mb-2"
-                    >
-                      <svg
-                        className="w-4 h-4 text-green-500 shrink-0 mt-0.5"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M5 13l4 4L19 7"
-                        />
-                      </svg>
-                      <p className="text-xs text-green-700 dark:text-green-400 leading-relaxed">
-                        {form.address}
-                      </p>
-                    </div>
-                  )}
-
-                  {/* Manual fallback */}
-                  <input
-                    name="address"
-                    value={form.address}
-                    onChange={handleChange}
-                    placeholder="Street/area, city, state"
-                    minLength={12}
-                    title="Include area and city/state, separated by commas."
-                    required
-                    className="input text-sm"
-                  />
-                  <p className="text-2xs text-gray-400 mt-1">
-                    Include area and city/state, for example: 12 Admiralty Way, Lekki, Lagos.
-                  </p>
-                </div>
-
-                <div className="flex gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setStep(1)}
-                    className="btn-outline flex-1"
-                  >
-                    Back
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="btn-primary flex-1 disabled:opacity-60 
-                                     disabled:cursor-not-allowed"
-                  >
-                    {loading ? "Creating account..." : "Create Account"}
-                  </button>
-                </div>
-              </form>
-            )}
 
             <p className="text-center text-sm text-gray-500 dark:text-gray-400 mt-5">
               Already have an account?{" "}
@@ -617,9 +334,9 @@ export default function Register() {
           </div>
 
           <p className="text-center text-xs text-gray-400 mt-4">
-            Want to join as a {role === "user" ? "artisan" : "user"} instead?{" "}
+            Want to join as an artisan instead?{" "}
             <Link
-              to={`/register/form?role=${role === "user" ? "artisan" : "user"}`}
+              to="/register/artisan"
               className="text-green-500 hover:underline"
             >
               Switch

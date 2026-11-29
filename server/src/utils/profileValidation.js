@@ -32,6 +32,14 @@ export function validateNigerianPhone(value) {
   };
 }
 
+// Normalises a Nigerian mobile number to E.164 (+234XXXXXXXXXX), or returns
+// null. Accepts 0803 123 4567, 803 123 4567, 2348031234567 and +234 803 123 4567.
+export function toNigerianMobileE164(value) {
+  const digits = cleanText(value).replace(/[\s()-]/g, "");
+  const match = digits.match(/^(?:\+?234)?0?([789][01]\d{8})$/);
+  return match ? `+234${match[1]}` : null;
+}
+
 export function validateUserLocation(location) {
   const area = normalizeTitle(location?.area);
   const city = normalizeTitle(location?.city);

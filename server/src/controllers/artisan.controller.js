@@ -5,6 +5,7 @@ import ArtisanWork from "../models/artisanWork.js";
 import Notification from "../models/notification.js";
 import { notifyUser } from "../services/notify.js";
 import { listVerifiedReviews, verifiedReviewCount } from "../services/reviews.js";
+import { approveOnboarding, rejectOnboarding } from "./artisanOnboarding.controller.js";
 import {
   cleanText,
   validateDetailedAddress,
@@ -178,6 +179,8 @@ export async function rateArtisan(req, res) {
   return res.status(409).json({ message: "Leave a verified review from your completed booking.", link: "/user/bookings" });
 }
 
+// Approval follows the verification review: only artisans who submitted their
+// verification can be approved, so the checklist cannot be skipped.
 export async function approveArtisan(req, res) {
   const { id } = req.params;
 
@@ -185,21 +188,7 @@ export async function approveArtisan(req, res) {
     return res.status(400).json({ message: "Invalid Artisan id" });
   }
 
-  const artisanDoc = await Artisan.findById(id);
-  if (!artisanDoc) return res.status(404).json({ message: "Artisan not found" });
-
-  artisanDoc.status = "approved";
-  artisanDoc.moderationReason = "";
-  await artisanDoc.save();
-  await notifyUser({
-    userId: artisanDoc.ownerId,
-    type: "moderation",
-    title: "Your listing is approved",
-    message: `${artisanDoc.name} is now live and visible to customers.`,
-    link: "/artisan/listing",
-  });
-
-  res.json({ message: "Artisan approved", Artisan: artisanDoc });
+  return approveOnboarding(req, res);
 }
 
 // ✅ Artisan: get my listing
@@ -437,7 +426,9 @@ export async function adminListArtisan(req, res) {
 }
  
 
-// Admin: reject Artisan (usually from pending)
+// Admin: reject a submitted verification. Follows the verification review:
+// only submitted artisans can be rejected, and when no `steps` are given the
+// artisan has to redo every step.
 export async function rejectArtisan(req, res) {
   const { id } = req.params;
 
@@ -447,21 +438,7 @@ export async function rejectArtisan(req, res) {
   const reason = moderationReason(req, res);
   if (!reason) return;
 
-  const artisanDoc = await Artisan.findById(id);
-  if (!artisanDoc) return res.status(404).json({ message: "Artisan not found" });
-
-  artisanDoc.status = "rejected";
-  artisanDoc.moderationReason = reason;
-  await artisanDoc.save();
-  await notifyUser({
-    userId: artisanDoc.ownerId,
-    type: "moderation",
-    title: "Your listing was not approved",
-    message: `Reason: ${reason} You can update your listing and submit an appeal.`,
-    link: MODERATION_LINK,
-  });
-
-  res.json({ message: "Artisan rejected", Artisan: artisanDoc });
+  return rejectOnboarding(req, res);
 }
 
 // Admin: suspend Artisan

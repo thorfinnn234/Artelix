@@ -2,15 +2,22 @@ import mongoose from "mongoose";
 import User from "../models/User.js";
 import Artisan from "../models/artisan.js";
 
-// ✅ GET /api/me/saved
-export async function getSavedArtisan(req, res) {
-  const user = await User.findById(req.user._id).populate("savedArtisanIds");
-  const items = (user?.savedArtisanIds || []).map((artisanDoc) => ({
+// Saved lists show only approved artisans, so a listing that is suspended or
+// back under review after being saved disappears until it is approved again.
+async function savedItems(userId) {
+  const user = await User.findById(userId).populate({
+    path: "savedArtisanIds",
+    match: { status: "approved" },
+  });
+  return (user?.savedArtisanIds || []).filter(Boolean).map((artisanDoc) => ({
     ...artisanDoc.toObject(),
     isSaved: true,
   }));
+}
 
-  res.json({ items });
+// ✅ GET /api/me/saved
+export async function getSavedArtisan(req, res) {
+  res.json({ items: await savedItems(req.user._id) });
 }
 
 // ✅ POST /api/me/saved/:ArtisanId
@@ -31,15 +38,9 @@ export async function saveArtisan(req, res) {
     { $addToSet: { savedArtisanIds: ArtisanId } }
   );
 
-  const updated = await User.findById(req.user._id).populate("savedArtisanIds");
-  const items = (updated?.savedArtisanIds || []).map((savedArtisan) => ({
-    ...savedArtisan.toObject(),
-    isSaved: true,
-  }));
-
   res.json({
     message: "Artisan saved",
-    items,
+    items: await savedItems(req.user._id),
   });
 }
 
@@ -56,14 +57,8 @@ export async function unsaveArtisan(req, res) {
     { $pull: { savedArtisanIds: ArtisanId } }
   );
 
-  const updated = await User.findById(req.user._id).populate("savedArtisanIds");
-  const items = (updated?.savedArtisanIds || []).map((savedArtisan) => ({
-    ...savedArtisan.toObject(),
-    isSaved: true,
-  }));
-
   res.json({
     message: "Artisan unsaved",
-    items,
+    items: await savedItems(req.user._id),
   });
 }

@@ -76,3 +76,58 @@ export const submitAppeal = async (message) => {
   const res = await api.post("/artisan/me/appeal", { message });
   return res.data;
 };
+
+// Verification checklist (profile, ID, portfolio, payout, submit)
+export const getOnboardingOptions = async () => {
+  const res = await api.get("/artisan/onboarding/options");
+  return res.data;
+};
+
+export const getPayoutBanks = async () => {
+  const res = await api.get("/artisan/onboarding/banks");
+  return res.data;
+};
+
+export const getMyOnboarding = async () => {
+  const res = await api.get("/artisan/me/onboarding");
+  return res.data;
+};
+
+export const saveOnboardingProfile = async (data) => {
+  const res = await api.put("/artisan/me/onboarding/profile", data);
+  return res.data;
+};
+
+export const verifyIdentity = async (formData) => {
+  const res = await api.post("/artisan/me/onboarding/identity", formData, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
+  return res.data;
+};
+
+export const uploadPortfolioPhotos = async (formData) => {
+  const res = await api.post("/artisan/me/onboarding/portfolio", formData, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
+  return res.data;
+};
+
+export const deletePortfolioPhoto = async (workId) => {
+  const res = await api.delete(`/artisan/me/onboarding/portfolio/${workId}`);
+  return res.data;
+};
+
+export const previewPayoutAccount = async (data) => {
+  const res = await api.post("/artisan/me/onboarding/payout/resolve", data);
+  return res.data;
+};
+
+export const savePayoutAccount = async (data) => {
+  const res = await api.put("/artisan/me/onboarding/payout", data);
+  return res.data;
+};
+
+export const submitOnboarding = async () => {
+  const res = await api.post("/artisan/me/onboarding/submit");
+  return res.data;
+};

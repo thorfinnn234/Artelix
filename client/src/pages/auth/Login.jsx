@@ -231,6 +231,12 @@ export default function Login() {
                 Sign up
               </Link>
             </p>
+            <p className="text-center text-xs text-gray-400 mt-3">
+              Artisan who joined with a phone number?{" "}
+              <Link to="/register/artisan" className="text-green-500 font-semibold hover:underline">
+                Continue with your phone number
+              </Link>
+            </p>
           </div>
         </div>
       </div>

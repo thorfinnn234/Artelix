@@ -65,7 +65,8 @@ export default function AdminDashboard() {
     Promise.all([
       getAdminStats(),
       getAdminArtisan({ limit: 5, sort: "newest" }),
-      getAdminArtisan({ limit: 5, status: "pending" }),
+      // Artisans who submitted their verification and are waiting for review
+      getAdminArtisan({ limit: 5, status: "submitted", sort: "oldest" }),
     ])
       .then(([statsData, recentData, pendingData]) => {
         setStats(statsData);
@@ -78,13 +79,14 @@ export default function AdminDashboard() {
 
   const chartData = stats ? [
     { label: "Approved",  value: stats.approvedArtisan,  color: "#1e7a40" },
+    { label: "Submitted", value: stats.submittedArtisan || 0, color: "#3b82f6" },
     { label: "Pending",   value: stats.pendingArtisan,   color: "#f59e0b" },
     { label: "Suspended", value: stats.suspendedArtisan, color: "#ef4444" },
     { label: "Rejected",  value: stats.rejectedArtisan,  color: "#6b7280" },
   ] : [];
 
   return (
-    <AdminLayout pendingCount={stats?.pendingArtisan || 0}>
+    <AdminLayout pendingCount={stats?.submittedArtisan || 0}>
 
       <PageIntro eyebrow="THE BIG PICTURE" title={<>A thriving community.<br/><span>In good hands.</span></>} description="Keep an eye on your platform, support your artisans, and make every connection count."/>
 
@@ -103,9 +105,9 @@ export default function AdminDashboard() {
           icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg>}
         />
         <StatCard
-          label="Pending Approvals" color="amber"
-          value={loading ? "—" : stats?.pendingArtisan || 0}
-          sub="Awaiting review"
+          label="Awaiting Review" color="amber"
+          value={loading ? "—" : stats?.submittedArtisan || 0}
+          sub={loading ? "Submitted for verification" : `Submitted for verification · ${stats?.pendingArtisan || 0} still completing it`}
           icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>}
         />
         <StatCard
@@ -150,7 +152,7 @@ export default function AdminDashboard() {
           </h2>
           <div className="flex flex-col gap-2">
             {[
-              { label: "Review Pending",   to: "/admin/approvals", color: "text-amber-600 bg-amber-50 dark:bg-amber-500/10" },
+              { label: "Review Verifications", to: "/admin/approvals", color: "text-amber-600 bg-amber-50 dark:bg-amber-500/10" },
               { label: "Manage Artisan",   to: "/admin/artisan",   color: "text-green-600 bg-green-50 dark:bg-green-500/10" },
               { label: "Manage Users",     to: "/admin/users",     color: "text-blue-600 bg-blue-50 dark:bg-blue-500/10" },
               { label: "View Reported",    to: "/admin/reported",  color: "text-red-600 bg-red-50 dark:bg-red-500/10" },
@@ -169,12 +171,12 @@ export default function AdminDashboard() {
         </div>
       </div>
 
-      {/* Pending Approvals */}
+      {/* Submitted verifications waiting for review */}
       {pendingArtisan.length > 0 && (
         <div className="mb-6">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between mb-4">
             <h2 className="font-heading font-semibold text-gray-900 dark:text-gray-100">
-              Pending Approvals
+              Awaiting Review
               <span className="ml-2 bg-amber-500 text-white text-2xs font-bold 
                                px-2 py-0.5 rounded-full">
                 {pendingArtisan.length}
@@ -203,7 +205,7 @@ export default function AdminDashboard() {
                   </div>
                 </div>
                 <p className="text-xs text-gray-400 mb-3 truncate">{Artisan.address}</p>
-                <Link to="/admin/approvals"
+                <Link to={`/admin/approvals?review=${Artisan._id}`}
                       className="btn-primary w-full text-xs text-center py-2">
                   Review →
                 </Link>
@@ -275,6 +277,7 @@ export default function AdminDashboard() {
                     <td className="px-4 py-3">
                       <span className={`text-2xs font-semibold px-2 py-0.5 rounded-full
                         ${Artisan.status === "approved"  ? "badge-active" :
+                          Artisan.status === "submitted" ? "badge-submitted" :
                           Artisan.status === "pending"   ? "badge-pending" :
                           Artisan.status === "suspended" ? "badge-suspended" :
                           "bg-gray-100 dark:bg-gray-700 text-gray-500 text-2xs font-semibold px-2.5 py-0.5 rounded-full"}`}>

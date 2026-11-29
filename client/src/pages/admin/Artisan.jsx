@@ -1,12 +1,12 @@
 import { useState, useEffect, useCallback } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import AdminLayout from "../../layouts/AdminLayout";
 import {
   getAdminArtisan, approveArtisan, rejectArtisan,
   suspendArtisan, unsuspendArtisan, deleteArtisan, reviewArtisanVerification,
 } from "../../services/adminService";
 
-const STATUS_FILTERS = ["all", "approved", "pending", "suspended", "rejected"];
+const STATUS_FILTERS = ["all", "approved", "submitted", "pending", "suspended", "rejected"];
 // These decisions are sent to the artisan, so they must always explain why.
 const REASON_REQUIRED = ["reject", "suspend", "verification-reject"];
 
@@ -161,7 +161,7 @@ export default function AdminArtisan() {
                       </div>
                       <span className="text-sm font-semibold text-gray-900 
                                        dark:text-gray-100 truncate max-w-[120px]">
-                        {Artisan.name}
+                        {Artisan.name || <span className="font-normal text-gray-400">Profile not completed</span>}
                       </span>
                     </div>
                   </td>
@@ -178,6 +178,7 @@ export default function AdminArtisan() {
                   <td className="px-4 py-3">
                     <span className={`text-2xs font-semibold px-2 py-0.5 rounded-full
                       ${Artisan.status === "approved"  ? "badge-active" :
+                        Artisan.status === "submitted" ? "badge-submitted" :
                         Artisan.status === "pending"   ? "badge-pending" :
                         Artisan.status === "suspended" ? "badge-suspended" :
                         "bg-gray-100 dark:bg-gray-700 text-gray-500 text-2xs font-semibold px-2.5 py-0.5 rounded-full"}`}>
@@ -189,23 +190,17 @@ export default function AdminArtisan() {
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-1 flex-wrap">
+                      {/* Approval happens after the artisan submits their verification */}
                       {Artisan.status === "pending" && (
-                        <>
-                          <button onClick={() => handleAction("approve", Artisan._id)}
-                                  disabled={actionLoading === Artisan._id}
-                                  className="text-xs bg-green-50 dark:bg-green-500/10 
-                                             text-green-600 dark:text-green-400 px-2.5 py-1.5 
-                                             rounded-lg font-semibold hover:opacity-80 
-                                             disabled:opacity-40 transition-opacity">
-                            Approve
-                          </button>
-                          <button onClick={() => setModal({ type: "reject", Artisan })}
-                                  className="text-xs bg-red-50 dark:bg-red-500/10 
-                                             text-red-600 dark:text-red-400 px-2.5 py-1.5 
-                                             rounded-lg font-semibold hover:opacity-80">
-                            Reject
-                          </button>
-                        </>
+                        <span className="text-2xs text-gray-400 px-1">Completing verification</span>
+                      )}
+                      {Artisan.status === "submitted" && (
+                        <Link to={`/admin/approvals?review=${Artisan._id}`}
+                              className="text-xs bg-blue-50 dark:bg-blue-500/10
+                                         text-blue-600 dark:text-blue-300 px-2.5 py-1.5
+                                         rounded-lg font-semibold hover:opacity-80">
+                          Review verification
+                        </Link>
                       )}
                       {Artisan.status === "approved" && (
                         <button onClick={() => setModal({ type: "suspend", Artisan })}

@@ -3,6 +3,10 @@ import { Link } from "react-router-dom";
 import ArtisanLayout from "../../layouts/ArtisanLayout";
 import { getMyArtisan, requestArtisanVerification, updateMyArtisan } from "../../services/artisanService";
 import useLocation from "../../hooks/useLocation";
+import { listingStatusBadge } from "../../utils/verificationSteps";
+
+// Listings in these statuses are verified through the dashboard checklist.
+const CHECKLIST_STATUSES = ["pending", "submitted", "rejected"];
 
 const categories = [
   "Plumber",
@@ -167,14 +171,8 @@ export default function ArtisanListing() {
                 </div>
               </div>
               <span
-                className={`text-2xs font-semibold px-2 py-0.5 rounded-full
-                ${
-                  Artisan?.status === "approved"
-                    ? "badge-active"
-                    : Artisan?.status === "pending"
-                      ? "badge-pending"
-                      : "badge-suspended"
-                }`}
+                className={`text-2xs font-semibold px-2 py-0.5 rounded-full capitalize
+                ${listingStatusBadge(Artisan?.status || "pending")}`}
               >
                 {Artisan?.status || "pending"}
               </span>
@@ -430,7 +428,7 @@ export default function ArtisanListing() {
 
         <div className="card mt-4">
           <h2 className="font-heading font-semibold text-gray-900 dark:text-gray-100">Artelix verification</h2>
-          {Artisan?.verificationStatus === "verified" ? <p className="text-sm text-green-600 dark:text-green-400 mt-2">Your listing was verified by Artelix {Artisan.verifiedAt ? `on ${new Date(Artisan.verifiedAt).toLocaleDateString("en-NG")}` : ""}.</p> : Artisan?.verificationStatus === "pending" ? <p className="text-sm text-amber-600 dark:text-amber-400 mt-2">Your verification request is under review. We will notify you when it is complete.</p> : <form onSubmit={requestVerification} className="mt-4 flex flex-col gap-3"><p className="text-sm text-gray-500 dark:text-gray-400">Tell our team about your training, qualifications or experience. A verified listing is distinct from an approved listing.</p><textarea value={verificationNote} onChange={(event) => setVerificationNote(event.target.value)} minLength={20} maxLength={1000} rows={4} required className="input resize-none" placeholder="Describe your qualifications and work experience…" /><button disabled={verificationLoading} className="btn-primary self-start">{verificationLoading ? "Submitting…" : "Request verification"}</button>{Artisan?.verificationStatus === "rejected" && Artisan?.verificationNote && <p className="text-sm text-red-600 dark:text-red-400">Last review: {Artisan.verificationNote}</p>}</form>}
+          {CHECKLIST_STATUSES.includes(Artisan?.status) ? <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">{Artisan.status === "submitted" ? "Your verification is under review. We'll notify you when it's done." : "Complete your verification checklist to get verified and start receiving jobs."} <Link to="/artisan/dashboard" className="text-green-600 dark:text-green-400 font-semibold hover:underline">Go to your checklist</Link></p> : Artisan?.verificationStatus === "verified" ? <p className="text-sm text-green-600 dark:text-green-400 mt-2">Your listing was verified by Artelix {Artisan.verifiedAt ? `on ${new Date(Artisan.verifiedAt).toLocaleDateString("en-NG")}` : ""}.</p> : Artisan?.verificationStatus === "pending" ? <p className="text-sm text-amber-600 dark:text-amber-400 mt-2">Your verification request is under review. We will notify you when it is complete.</p> : <form onSubmit={requestVerification} className="mt-4 flex flex-col gap-3"><p className="text-sm text-gray-500 dark:text-gray-400">Tell our team about your training, qualifications or experience. A verified listing is distinct from an approved listing.</p><textarea value={verificationNote} onChange={(event) => setVerificationNote(event.target.value)} minLength={20} maxLength={1000} rows={4} required className="input resize-none" placeholder="Describe your qualifications and work experience…" /><button disabled={verificationLoading} className="btn-primary self-start">{verificationLoading ? "Submitting…" : "Request verification"}</button>{Artisan?.verificationStatus === "rejected" && Artisan?.verificationNote && <p className="text-sm text-red-600 dark:text-red-400">Last review: {Artisan.verificationNote}</p>}</form>}
         </div>
       </div>
     </ArtisanLayout>
