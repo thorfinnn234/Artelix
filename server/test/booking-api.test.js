@@ -9,6 +9,8 @@ import User from "../src/models/User.js";
 import Artisan from "../src/models/artisan.js";
 import Booking from "../src/models/booking.js";
 import Notification from "../src/models/notification.js";
+import Payment from "../src/models/payment.js";
+import ArtisanOnboarding from "../src/models/artisanOnboarding.js";
 import bookingRoutes from "../src/routes/booking.routes.js";
 
 // Exercise the real router, JWT middleware, controllers and validators against
@@ -23,7 +25,9 @@ test("booking API permissions, lifecycle, notifications, reviews, disputes and s
     [ids.stranger, { _id: ids.stranger, role: "user", fullName: "Unrelated customer", isSuspended: false }],
   ]);
   const listing = { _id: ids.listing, ownerId: ids.artisan, name: "Test plumbing", status: "approved", category: "Plumber" };
-  const records = new Map(), notifications = [];
+  const records = new Map(), notifications = [], payments = new Map();
+  const verifiedAccount = { bankCode: "058", bankName: "Guaranty Trust Bank", accountNumber: "0123456789", accountName: "ARTISAN", verifiedAt: new Date().toISOString() };
+  let payoutAccount = verifiedAccount;
   const path = (obj, key) => key.split('.').reduce((v,k) => v?.[k], obj);
   const matches = (record, filter) => Object.entries(filter).every(([key,value]) => {
     const actual = path(record,key);
@@ -54,6 +58,7 @@ test("booking API permissions, lifecycle, notifications, reviews, disputes and s
           for(const key of this.exclusions)delete record[key];
           for(const key of this.populatePaths) {
             if(key==='artisanId')record[key]=clone(listing);
+            else if(key==='paymentId')record[key]=record[key]?clone(payments.get(String(record[key]))):null;
             else record[key]=clone(users.get(String(record[key])));
           }
           return record;
@@ -79,9 +84,18 @@ test("booking API permissions, lifecycle, notifications, reviews, disputes and s
   // Public ratings are averaged from completed bookings that carry a review.
   t.mock.method(Booking,'aggregate',()=>new Query(()=>{const rated=[...records.values()].filter(r=>r.status==='completed'&&r.review);return rated.length?[{average:rated.reduce((sum,r)=>sum+r.review.rating,0)/rated.length}]:[];}));
   t.mock.method(mongoose,'startSession',async()=>({withTransaction:async fn=>fn(),endSession:async()=>{}}));
-  const previousSecret=process.env.JWT_SECRET;
-  process.env.JWT_SECRET='booking-tests-only-not-a-production-secret';
-  t.after(()=>{if(previousSecret===undefined)delete process.env.JWT_SECRET;else process.env.JWT_SECRET=previousSecret;});
+  t.mock.method(Payment,'create',async data=>{
+    const doc=new Payment(data);await doc.validate();
+    const record={...clone(doc.toObject()),__v:0};payments.set(String(record._id),record);return clone(record);
+  });
+  t.mock.method(Payment,'findById',id=>new Query(()=>payments.get(String(id))));
+  t.mock.method(Payment,'findOne',filter=>new Query(()=>[...payments.values()].find(p=>matches(p,filter))));
+  t.mock.method(Payment,'findOneAndUpdate',async(filter,update)=>{const p=[...payments.values()].find(p=>matches(p,filter));return p?apply(p,update):null;});
+  t.mock.method(ArtisanOnboarding,'findOne',filter=>new Query(()=>String(filter.artisanId)===ids.listing&&payoutAccount?{artisanId:ids.listing,payout:payoutAccount}:null));
+  const previousEnv={};
+  const env={JWT_SECRET:'booking-tests-only-not-a-production-secret',PAYMENT_PROVIDER:'mock',PLATFORM_FEE_PERCENT:'10',CLIENT_URL:'http://localhost:5173'};
+  for(const [key,value] of Object.entries(env)){previousEnv[key]=process.env[key];process.env[key]=value;}
+  t.after(()=>{for(const [key,value] of Object.entries(previousEnv)){if(value===undefined)delete process.env[key];else process.env[key]=value;}});
   const app=express();app.use(express.json());app.use('/api/bookings',bookingRoutes);
   app.use((error,req,res,next)=>res.status(error.statusCode || 500).json({message:error.message}));
   const server=app.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(resolve=>server.close(resolve)));
@@ -119,10 +133,38 @@ test("booking API permissions, lifecycle, notifications, reviews, disputes and s
   assert.equal((await action('artisan','quote',terms)).status,200);assert.equal(b.status,'quoted');
   assert.equal((await request('customer','POST',`/${bookingId}/actions/confirm`,{version:oldVersion})).status,409);
   assert.equal((await request('customer','POST',`/${bookingId}/review`,{rating:5})).status,403);
-  assert.equal((await action('customer','confirm')).status,200);assert.equal(b.status,'confirmed');
-  assert.equal((await action('artisan','propose_change',{...terms,price:23000})).status,200);assert.equal(b.quote.price,20000);
+  assert.equal((await action('customer','confirm')).status,200);assert.equal(b.status,'awaiting_payment');
+  assert.equal((await action('artisan','start')).status,409);
+  // Checkout: only the customer pays, and Paystack needs an email for the receipt.
+  const pay=body=>request('customer','POST',`/${bookingId}/payment`,body);
+  const referenceOf=checkout=>new URL(checkout.authorizationUrl).searchParams.get('reference');
+  assert.equal((await request('artisan','POST',`/${bookingId}/payment`,{email:'artisan@example.com'})).status,403);
+  assert.equal((await request('stranger','POST',`/${bookingId}/payment`,{email:'someone@example.com'})).status,403);
+  assert.equal((await pay({})).status,400);
+  assert.equal((await pay({email:'not-an-email'})).status,400);
+  let checkout=await pay({email:'customer@example.com'});assert.equal(checkout.status,200);
+  const reference=referenceOf(checkout);assert.ok(reference.startsWith(`atx-${bookingId}-`));
+  assert.equal(checkout.authorizationUrl.split('?')[0],'http://localhost:5173/user/bookings');
+  const secondAttempt=referenceOf(await pay({email:'customer@example.com'}));
+  assert.equal((await request('stranger','POST',`/${bookingId}/payment/verify`,{reference})).status,403);
+  assert.equal((await request('customer','POST',`/${bookingId}/payment/verify`,{reference:'atx-unknown'})).status,404);
+  result=await request('customer','POST',`/${bookingId}/payment/verify`,{reference});assert.equal(result.status,200);assert.equal(result.outcome,'confirmed');
+  b=result.booking;assert.equal(b.status,'confirmed');assert.equal(b.expiresAt,null);
+  // ₦20,000 in kobo, with a 10% platform fee.
+  assert.equal(b.paymentId.status,'held');assert.equal(b.paymentId.amount,2000000);assert.equal(b.paymentId.platformFee,200000);assert.equal(b.paymentId.payoutAmount,1800000);
+  assert.ok(b.history.some(h=>h.action==='payment'&&h.status==='confirmed'));
+  // Verifying again is harmless; paying the second checkout too is refunded automatically.
+  result=await request('customer','POST',`/${bookingId}/payment/verify`,{reference});assert.equal(result.booking.__v,b.__v);
+  result=await request('customer','POST',`/${bookingId}/payment/verify`,{reference:secondAttempt});assert.equal(result.outcome,'refunded');
+  assert.equal(result.booking.paymentId._id,b.paymentId._id);assert.equal(result.booking.paymentId.status,'held');
+  assert.equal([...payments.values()].find(p=>p.reference===secondAttempt).status,'refunded');
+  assert.equal((await pay({email:'customer@example.com'})).status,409);
+  // The paid price is locked; the scope and appointment can still change.
+  assert.equal((await action('artisan','propose_change',{...terms,price:23000})).status,400);
+  const newScope='Repair pipe, replace the washer and test it.';
+  assert.equal((await action('artisan','propose_change',{...terms,scope:newScope})).status,200);assert.equal(b.quote.scope,terms.scope);
   assert.equal((await action('artisan','accept_change')).status,409);
-  assert.equal((await action('customer','accept_change')).status,200);assert.equal(b.quote.price,23000);
+  assert.equal((await action('customer','accept_change')).status,200);assert.equal(b.quote.scope,newScope);
   users.get(ids.artisan).isSuspended=true;
   assert.equal((await action('artisan','start')).status,403);users.get(ids.artisan).isSuspended=false;
   assert.equal((await action('artisan','start')).status,200);assert.equal(b.status,'in_progress');
@@ -130,12 +172,17 @@ test("booking API permissions, lifecycle, notifications, reviews, disputes and s
   assert.equal((await action('artisan','finish',{note:'Pipe repaired and pressure tested.'})).status,200);assert.equal(b.status,'awaiting_confirmation');
   assert.equal((await action('artisan','complete')).status,403);
   assert.equal((await action('customer','complete')).status,200);assert.equal(b.status,'completed');
+  // Completion releases the artisan's share from escrow.
+  assert.equal(b.paymentId.status,'released');assert.ok(b.paymentId.releasedAt);
+  assert.ok(notifications.some(n=>String(n.userId)===ids.artisan && n.title==='Payout sent' && n.message.includes('18,000')));
   result=await request('customer','POST',`/${bookingId}/review`,{rating:5,comment:'Excellent work.'});assert.equal(result.status,200);assert.equal(result.booking.review.rating,5);
   assert.equal((await request('customer','POST',`/${bookingId}/review`,{rating:1})).status,409);
   result=await request('artisan','POST',`/${bookingId}/messages`,{body:'Thank you for booking!'});assert.equal(result.status,200);assert.equal(result.booking.messages[0].senderName,'Artisan');
   assert.ok(notifications.some(n=>String(n.userId)===ids.artisan && n.title==='New job request' && n.type==='booking'));
   assert.ok(notifications.some(n=>String(n.userId)===ids.customer && n.title==='Quote received'));
-  assert.ok(notifications.some(n=>String(n.userId)===ids.artisan && n.title==='Booking approved'));
+  assert.ok(notifications.some(n=>String(n.userId)===ids.artisan && n.title==='Quote accepted'));
+  assert.ok(notifications.some(n=>String(n.userId)===ids.artisan && n.title==='Payment secured'));
+  assert.ok(notifications.some(n=>String(n.userId)===ids.customer && n.title==='Payment received'));
   assert.ok(notifications.some(n=>String(n.userId)===ids.customer && n.title==='Work marked finished'));
   assert.ok(notifications.some(n=>String(n.userId)===ids.artisan && n.type==='review' && n.message.includes('5/5')));
   assert.ok(notifications.some(n=>String(n.userId)===ids.customer && n.type==='message'));
@@ -170,4 +217,62 @@ test("booking API permissions, lifecycle, notifications, reviews, disputes and s
   assert.equal((await request('customer','POST','',invalid)).status,400);
   assert.equal((await request('customer','GET','/bad-id')).status,400);
   assert.equal((await request('customer','GET','?status=unknown')).status,400);
+
+  // Escrow outcomes beyond the happy path.
+  async function acceptedBooking() {
+    let r=await request('customer','POST','',payload);const id=r.booking._id;
+    r=await request('artisan','POST',`/${id}/actions/quote`,{version:r.booking.__v,...terms});
+    r=await request('customer','POST',`/${id}/actions/confirm`,{version:r.booking.__v});
+    assert.equal(r.booking.status,'awaiting_payment');
+    return r.booking;
+  }
+  async function paidBooking() {
+    const accepted=await acceptedBooking();
+    const ref=referenceOf(await request('customer','POST',`/${accepted._id}/payment`,{email:'customer@example.com'}));
+    const r=await request('customer','POST',`/${accepted._id}/payment/verify`,{reference:ref});
+    assert.equal(r.booking.status,'confirmed');
+    return r.booking;
+  }
+  async function step(booking,who,name,extra={}) {
+    const r=await request(who,'POST',`/${booking._id}/actions/${name}`,{version:booking.__v,...extra});
+    assert.equal(r.status,200,r.message);return r.booking;
+  }
+  // Cancelling after payment refunds the customer in full.
+  let paid=await paidBooking();
+  paid=await step(paid,'artisan','cancel',{note:'I can no longer attend.'});
+  assert.equal(paid.status,'cancelled');assert.equal(paid.paymentId.status,'refunded');
+  assert.ok(notifications.some(n=>String(n.userId)===ids.customer && n.title==='Booking cancelled' && n.message.includes('refunded in full')));
+  assert.ok(notifications.some(n=>String(n.userId)===ids.customer && n.title==='Refund processed'));
+  // A dispute resolved as cancelled refunds; one resolved as completed pays the artisan.
+  for(const [outcome,expected] of [['cancelled','refunded'],['completed','released']]){
+    paid=await paidBooking();paid=await step(paid,'artisan','start');
+    paid=await step(paid,'customer','dispute',{note:'The work does not match the agreed scope.'});
+    assert.equal(paid.paymentId.status,'held');
+    paid=await step(paid,'admin','resolve',{outcome,note:'Reviewed the evidence from both parties.'});
+    assert.equal(paid.paymentId.status,expected);
+  }
+  // Without a verified payout account the payout fails; an admin retries once it's fixed.
+  payoutAccount=null;
+  paid=await paidBooking();
+  paid=await step(paid,'artisan','start');paid=await step(paid,'artisan','finish',{note:'All work is done.'});paid=await step(paid,'customer','complete');
+  assert.equal(paid.status,'completed');assert.equal(paid.paymentId.status,'payout_failed');
+  assert.ok(notifications.some(n=>String(n.userId)===ids.admin && n.title==='Payout failed'));
+  assert.ok(notifications.some(n=>String(n.userId)===ids.artisan && n.title==='Payout delayed' && n.message.includes('verified payout bank account')));
+  assert.equal((await request('customer','POST',`/${paid._id}/payment/retry`)).status,403);
+  assert.equal((await request('artisan','POST',`/${paid._id}/payment/retry`)).status,403);
+  payoutAccount=verifiedAccount;
+  result=await request('admin','POST',`/${paid._id}/payment/retry`);assert.equal(result.status,200);assert.equal(result.booking.paymentId.status,'released');
+  assert.equal(payments.get(String(paid.paymentId._id)).payoutAttempts,2);
+  assert.equal((await request('admin','POST',`/${paid._id}/payment/retry`)).status,409);
+  // An unpaid booking lapses; a charge that completes afterwards is refunded.
+  const lapsed=await acceptedBooking();
+  const lateRef=referenceOf(await request('customer','POST',`/${lapsed._id}/payment`,{email:'customer@example.com'}));
+  records.get(lapsed._id).expiresAt=new Date(Date.now()-1000).toISOString();
+  result=await request('customer','GET',`/${lapsed._id}`);assert.equal(result.booking.status,'expired');
+  assert.equal(result.booking.history.at(-1).note,"Payment wasn't completed in time.");
+  assert.equal((await request('customer','POST',`/${lapsed._id}/payment`,{email:'customer@example.com'})).status,409);
+  result=await request('customer','POST',`/${lapsed._id}/payment/verify`,{reference:lateRef});
+  assert.equal(result.outcome,'refunded');assert.equal(result.booking.status,'expired');assert.equal(result.booking.paymentId,null);
+  // The quote form shows artisans the platform fee.
+  assert.deepEqual((await request('artisan','GET','/payment-config')).platformFeePercent,10);
 });

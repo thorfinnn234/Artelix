@@ -12,6 +12,11 @@ export const requestSchema = z.object({
   budget: z.preprocess(v => v === "" || v == null ? null : v, amount.nullable()).optional(),
 });
 const termsSchema = z.object({ price: amount, scope: text(10, 4000), scheduledAt: date });
+export const PAYMENT_WINDOW_MS = 48 * 3600000;
+// After the artisan marks work finished, the customer has this long to confirm
+// or report a problem. Silence completes the booking and releases the payment.
+export const CONFIRMATION_WINDOW_DAYS = 3;
+export const CONFIRMATION_WINDOW_MS = CONFIRMATION_WINDOW_DAYS * 86400000;
 export function parseBooking(schema, body) {
   const parsed = schema.safeParse(body);
   if (!parsed.success) throw bookingError(parsed.error.issues.map(issue => `${issue.path.join(".")}: ${issue.message}`).join(" "));
@@ -43,26 +48,30 @@ export function bookingTransition(booking, user, action, body = {}, available = 
     case "confirm":
       requireState(["customer"], ["quoted"]); requireAvailable();
       if (!booking.quote || new Date(booking.quote.scheduledAt) <= new Date()) throw bookingError("Ask the artisan for a quote with a future appointment.");
-      update = { status: "confirmed", expiresAt: null }; break;
+      // Accepting the quote asks for payment; the booking is confirmed once the
+      // payment is secured. Unpaid bookings lapse after 48 hours or at the appointment.
+      update = { status: "awaiting_payment", expiresAt: new Date(Math.min(Date.now() + PAYMENT_WINDOW_MS, new Date(booking.quote.scheduledAt).getTime())) }; break;
     case "decline":
       requireState(["artisan", "customer"], role === "artisan" ? ["requested", "quoted"] : ["quoted"]); requireNote();
       update = { status: "declined", expiresAt: null, pendingChange: null }; break;
     case "cancel":
-      requireState(["artisan", "customer"], ["requested", "quoted", "confirmed"]); requireNote();
+      requireState(["artisan", "customer"], ["requested", "quoted", "awaiting_payment", "confirmed"]); requireNote();
       update = { status: "cancelled", expiresAt: null, pendingChange: null }; break;
     case "start":
       requireState(["artisan"], ["confirmed"]); requireAvailable();
+      if (!booking.paymentId) throw bookingError("Wait until the customer's payment is secured before starting work.", 409);
       if (booking.pendingChange) throw bookingError("Resolve the proposed change before starting work.", 409);
       update = { status: "in_progress" }; break;
     case "finish":
       requireState(["artisan"], ["in_progress"]); requireAvailable(); requireNote();
       if (booking.pendingChange) throw bookingError("Resolve the proposed change before finishing work.", 409);
-      update = { status: "awaiting_confirmation", completionNotes: note }; break;
+      update = { status: "awaiting_confirmation", completionNotes: note, expiresAt: new Date(Date.now() + CONFIRMATION_WINDOW_MS) }; break;
     case "complete":
-      requireState(["customer"], ["awaiting_confirmation"]); update = { status: "completed" }; break;
+      requireState(["customer"], ["awaiting_confirmation"]); update = { status: "completed", expiresAt: null }; break;
     case "dispute":
       requireState(["customer", "artisan"], ["confirmed", "in_progress", "awaiting_confirmation"]); requireNote();
-      update = { status: "disputed", pendingChange: null }; break;
+      // A dispute stops the automatic completion; an admin decides instead.
+      update = { status: "disputed", pendingChange: null, expiresAt: null }; break;
     case "resolve":
       requireState(["admin"], ["disputed"]); requireNote();
       if (!["completed", "cancelled"].includes(body.outcome)) throw bookingError("Choose completed or cancelled.");
@@ -71,6 +80,10 @@ export function bookingTransition(booking, user, action, body = {}, available = 
       requireState(["customer", "artisan"], ["confirmed", "in_progress"]); requireAvailable();
       if (booking.pendingChange) throw bookingError("A proposed change is already awaiting a response.", 409);
       terms = { ...parseBooking(termsSchema, body), proposedBy: user._id };
+      // The amount held in escrow is what the customer paid, so it can't change.
+      if (booking.paymentId && Math.round(terms.price * 100) !== Math.round(Number(booking.quote?.price) * 100)) {
+        throw bookingError("The price is fixed once the customer has paid. You can still change the scope or appointment.");
+      }
       update = { pendingChange: terms }; break;
     case "accept_change": case "reject_change":
       requireState(["customer", "artisan"], ["confirmed", "in_progress"]);

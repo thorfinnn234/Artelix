@@ -9,7 +9,7 @@
     "start": "node server.js",
     "seed:artisan": "node src/seed/seedArtisans.js",
     "migrate:artisan-onboarding": "node src/migrations/artisan-onboarding.js",
-    "test:bookings": "node --test test/booking-policy.test.js test/booking-api.test.js",
+    "test:bookings": "node --test test/booking-policy.test.js test/booking-api.test.js test/payments.test.js",
     "test": "node --test \"test/*.test.js\""
   },
   "keywords": [],

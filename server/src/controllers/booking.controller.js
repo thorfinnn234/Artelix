@@ -7,8 +7,12 @@ import { notifyUser, notifyAdmins } from "../services/notify.js";
 import { verifiedRating } from "../services/reviews.js";
 import { bookingError, bookingTransition, parseBooking, participantRole, requestSchema } from "../services/bookingPolicy.js";
 import { bookingPhotoRoot, saveBookingPhotos, removeBookingPhotos } from "../services/bookingPhotos.js";
+import { confirmCharge, createCheckout, retryPayment, settleBooking } from "../services/escrow.js";
+import { platformFeePercent } from "../services/paymentProvider.js";
+import Payment from "../models/payment.js";
 
-const populate = query => query.populate("customerId", "fullName avatar").populate("artisanId", "name category status").populate("artisanOwnerId", "fullName avatar");
+const PAYMENT_FIELDS = "status amount currency platformFeePercent platformFee payoutAmount paidAt releasedAt refundedAt failureReason";
+const populate = query => query.populate("customerId", "fullName avatar").populate("artisanId", "name category status").populate("artisanOwnerId", "fullName avatar").populate("paymentId", PAYMENT_FIELDS);
 const id = value => { if (!mongoose.isValidObjectId(value)) throw bookingError("Invalid booking id."); return value; };
 async function currentUser(req) {
   const user = await User.findById(req.user._id);
@@ -29,14 +33,17 @@ function bookingEvent(action, booking, actor, body) {
   const t = `"${booking.title}"`, who = actor.fullName || "The other party", note = typeof body.note === "string" ? body.note.trim() : "";
   switch (action) {
     case "quote": return ["Quote received", `${who} sent a quote for ${t}. Review and accept it to confirm the job.`];
-    case "confirm": return ["Booking approved", `${who} accepted your quote for ${t}. The job is confirmed.`];
+    case "confirm": return ["Quote accepted", `${who} accepted your quote for ${t}. The job is confirmed once their payment is secured; don't start work before then.`];
     case "decline": return ["Booking declined", `${t} was declined.${reason(note)}`];
-    case "cancel": return ["Booking cancelled", `${who} cancelled ${t}.${reason(note)}`];
+    case "cancel": return ["Booking cancelled", `${who} cancelled ${t}.${booking.paymentId ? " The customer's payment will be refunded in full." : ""}${reason(note)}`];
     case "start": return ["Work started", `${who} has started work on ${t}.`];
     case "finish": return ["Work marked finished", `${who} marked ${t} as finished. Please confirm completion.`];
     case "complete": return ["Job completed", `${who} confirmed ${t} is complete.`];
     case "dispute": return ["Issue reported on booking", `${who} reported a problem with ${t}. Artelix support will review it.${reason(note)}`];
-    case "resolve": return ["Dispute resolved", `Artelix resolved the dispute on ${t} as ${body.outcome}.${reason(note)}`];
+    case "resolve": {
+      const money = !booking.paymentId ? "" : body.outcome === "completed" ? " The payment is being released to the artisan." : " The customer's payment will be refunded in full.";
+      return ["Dispute resolved", `Artelix resolved the dispute on ${t} as ${body.outcome}.${money}${reason(note)}`];
+    }
     case "propose_change": return ["Change proposed", `${who} proposed new terms for ${t}.`];
     case "accept_change": return ["Change accepted", `${who} accepted the proposed change to ${t}.`];
     case "reject_change": return ["Change rejected", `${who} rejected the proposed change to ${t}.`];
@@ -44,10 +51,13 @@ function bookingEvent(action, booking, actor, body) {
   }
 }
 async function expire(filter = {}) {
-  await Booking.updateMany({ ...filter, status: { $in: ["requested", "quoted"] }, expiresAt: { $lte: new Date() } }, {
+  const lapse = (statuses, note) => Booking.updateMany({ ...filter, status: { $in: statuses }, expiresAt: { $lte: new Date() } }, {
     $set: { status: "expired" }, $inc: { __v: 1 },
-    $push: { history: { action: "expire", status: "expired", actorId: null, note: "Request or quote expired after seven days without acceptance.", at: new Date() } },
+    $push: { history: { action: "expire", status: "expired", actorId: null, note, at: new Date() } },
   });
+  await lapse(["requested", "quoted"], "Request or quote expired after seven days without acceptance.");
+  // A charge that completes after this point is refunded automatically (see escrow.confirmCharge).
+  await lapse(["awaiting_payment"], "Payment wasn't completed in time.");
 }
 async function load(req, user) {
   const bookingId = id(req.params.id);
@@ -131,7 +141,45 @@ export async function actOnBooking(req, res) {
   const [title, message] = bookingEvent(action, updated, user, req.body);
   await notify(updated, user, title, message);
   if (action === "dispute") await notifyAdmins({ type: "support", title: "New booking dispute", message: `${user.fullName} disputed "${updated.title}".`, link: `/admin/bookings?booking=${updated._id}` });
+  // Completion releases the escrowed payment to the artisan; cancellation refunds it.
+  await settleBooking(updated);
   res.json({ booking: await populate(Booking.findById(updated._id)) });
+}
+export async function paymentConfig(_req, res) {
+  res.json({ platformFeePercent: platformFeePercent() });
+}
+// Starts a checkout for a booking whose quote the customer accepted.
+export async function startPayment(req, res) {
+  const user = await currentUser(req);
+  const booking = await load(req, user);
+  if (participantRole(booking, user) !== "customer") throw bookingError("Only the customer can pay for this booking.", 403);
+  if (user.isSuspended) throw bookingError("Your account is suspended.", 403);
+  if (booking.status !== "awaiting_payment") throw bookingError("This booking isn't waiting for payment. Refresh the booking.", 409);
+  if (!await available(booking)) throw bookingError("This artisan is suspended or unavailable for booking work.", 403);
+  // Paystack emails a receipt. Phone-only accounts give an address at checkout.
+  const email = user.email || (typeof req.body?.email === "string" ? req.body.email.trim() : "");
+  if (!email) throw bookingError("Enter an email address for your payment receipt.");
+  parseBooking(z.object({ email: z.email("Enter a valid email address for your payment receipt.").max(254) }), { email });
+  res.json(await createCheckout(booking, email));
+}
+// The customer returns here from checkout. The charge is re-verified with the provider.
+export async function verifyPayment(req, res) {
+  const user = await currentUser(req);
+  const booking = await load(req, user);
+  if (!["customer", "admin"].includes(participantRole(booking, user))) throw bookingError("Only the customer can confirm this payment.", 403);
+  const { reference } = parseBooking(z.object({ reference: z.string().trim().min(1).max(100) }), req.body);
+  const payment = await Payment.findOne({ reference, bookingId: booking._id });
+  if (!payment) throw bookingError("Payment not found.", 404);
+  const { outcome } = await confirmCharge(payment);
+  res.json({ outcome, booking: await populate(Booking.findById(booking._id)) });
+}
+// Admin: retry a failed payout or refund, or check on one whose outcome is unknown.
+export async function retryBookingPayment(req, res) {
+  const user = await currentUser(req);
+  const booking = await load(req, user);
+  if (participantRole(booking, user) !== "admin") throw bookingError("Only administrators can retry payments.", 403);
+  await retryPayment(booking);
+  res.json({ booking: await populate(Booking.findById(booking._id)) });
 }
 export async function addBookingMessage(req, res) {
   const user = await currentUser(req);

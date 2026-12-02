@@ -17,6 +17,7 @@ import { notFound, errorHandler } from "./src/middleware/errorHandler.js";
 import passport from "./src/config/passport.js";
 import adminRoutes from "./src/routes/admin.routes.js";
 import reportRoutes from "./src/routes/report.routes.js";
+import { paystackWebhook } from "./src/controllers/payment.controller.js";
 
 
 
@@ -34,6 +35,8 @@ app.use(helmet({
   crossOriginResourcePolicy: { policy: "cross-origin" },
 }));
 app.use(morgan("dev"));
+// Before express.json(): the signature check needs the unparsed request body.
+app.post("/api/payments/paystack/webhook", express.raw({ type: "*/*", limit: "1mb" }), paystackWebhook);
 app.use(express.json());
 app.use("/uploads", express.static(path.resolve("uploads")));
 app.use(passport.initialize());

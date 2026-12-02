@@ -37,7 +37,7 @@ export default function BookingRequest({ artisanId, onCreated, onCancel }) {
       <label>Service address<input className="input" name="location" required minLength={5} maxLength={500} placeholder="Street, area, city and state"/></label>
       <div className="booking-form-row"><label>Preferred date and time (WAT)<input className="input" name="preferredAt" type="datetime-local" min={bookingInputDate(Date.now() + 60000)} required/></label><label>Budget in NGN (optional)<input className="input" name="budget" type="number" min="0" max="100000000" step="0.01" placeholder="Your estimated budget"/></label></div>
       <label>Project photos (optional, up to 4)<input className="input" name="photos" type="file" accept="image/png,image/jpeg,image/webp" multiple/><span className="booking-muted">PNG, JPEG or WebP. Maximum 5 MB per photo. Only booking participants and administrators can view them.</span></label>
-      <p className="booking-muted">This sends a request. Your booking is confirmed after you accept the artisan's quote and schedule. Payment is arranged directly with the artisan; Artelix does not collect payment.</p>
+      <p className="booking-muted">This sends a request. Once you accept the artisan's quote, you pay through Artelix to confirm the booking. Artelix holds your payment until you confirm the work is complete, and refunds it if the booking is cancelled first.</p>
       <button disabled={saving} className="btn-primary">{saving ? "Sending request…" : "Send service request"}</button>
     </form>}
   </section>;
